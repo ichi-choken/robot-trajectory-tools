@@ -48,6 +48,9 @@ PRIOR = {
     "wheel": (0.0, 0.03),
     "truth": (0.0, 4.0),  # 地図から推定した「実際の位置」の誤差 [cm]
 }
+if os.environ.get("KF_MODEL") == "H1":
+    # 仮説 H1：曲がるたびにジャイロが不規則に読み違える
+    PRIOR["turn_err"] = (0.0, 3.0)
 PKEYS = tuple(PRIOR)
 FIXED = {"noise": 0.07}
 
@@ -216,7 +219,7 @@ OAT_RANGE = {
     "b0": (0.0, 0.2), "b0_sd": (0.0, 0.1), "drift": (0.0, 0.15),
     "scale": (0.0, 0.05), "scale_sd": (0.0, 0.015), "wobble": (0.02, 1.5),
     "align": (0.0, 2.0), "slip": (0.0, 0.1), "wheel": (0.0, 0.06), "truth": (0.0, 6.0),
-    "noise": (0.0015, 0.3),
+    "noise": (0.0015, 0.3), "turn_err": (0.0, 4.0),
 }
 
 

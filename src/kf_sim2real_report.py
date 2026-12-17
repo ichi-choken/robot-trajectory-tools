@@ -32,7 +32,7 @@ PNAME = {"b0": "オフセット [°/s]", "b0_sd": "オフセットの走行ご�
          "scale_sd": "倍率の走行ごとのばらつき [-]", "wobble": "ライントレースの揺れ [°]",
          "align": "線と地図の向きのずれ [°]", "slip": "曲がる間の滑り [-]",
          "wheel": "車輪の半径の誤差 [-]", "truth": "実際の位置（地図推定）の誤差 [cm]",
-         "noise": "ジャイロの雑音 [°/s]"}
+         "noise": "ジャイロの雑音 [°/s]", "turn_err": "曲がりごとの読み違い [°]"}
 
 
 def q(a, ps=(5, 50, 95)):
@@ -47,11 +47,16 @@ def main(rd, fd):
     th, z = E.load_post(rd)
     info = json.load(open(os.path.join(rd, "abc_info.json")))
     S["abc"] = info
+    mc = os.path.join(rd, "model_compare.json")
+    if os.path.exists(mc):
+        S["model_compare"] = json.load(open(mc))
     S["posterior"] = {k: {"prior": list(E.PRIOR[k]), "q05_50_95": q(th[k])} for k in E.PKEYS}
     idx = z["idx"]
     S["abc_fit"] = {k: q(z[f"st_{k}"][idx]) for k in ("raw", "off_sc", "kf", "kf_sc")}
 
-    fig, axs = plt.subplots(2, 5, figsize=(15, 5.4))
+    fig, axs = plt.subplots(2, 6, figsize=(17, 5.4))
+    for ax in list(axs.flat)[len(E.PKEYS):]:
+        ax.axis("off")
     for ax, k in zip(axs.flat, E.PKEYS):
         lo, hi = E.PRIOR[k]
         ax.hist(th[k], bins=30, range=(lo, hi), color="#c0392b", alpha=0.75, density=True, label="実機に合う値")
@@ -186,7 +191,9 @@ def main(rd, fd):
     base = O["base"]
     S["oat_base"] = {k: round(v, 4) for k, v in base.items()}
     keys = list(E.OAT_RANGE)
-    fig, axs = plt.subplots(3, 4, figsize=(16, 10))
+    fig, axs = plt.subplots(3, 5, figsize=(19, 10))
+    for ax in list(axs.flat)[len(keys):-1]:
+        ax.axis("off")
     oat_sum = {}
     for ax, k in zip(axs.flat, keys):
         d = O[k]; x = np.array(d["vals"])

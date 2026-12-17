@@ -80,6 +80,7 @@ GAP_PARAMS = {
     "align":     (0.0,    0.3,   "deg",   "線の向きと地図の縦横のずれ（布のヨレなど．直線ごと．仮）"),
     "slip":      (0.0,    0.02,  "-",     "曲がる間の車輪の滑り（距離の目減り．仮）"),
     "wheel":     (0.0,    0.01,  "-",     "車輪の半径の誤差（距離の倍率．仮）"),
+    "turn_err":  (0.0,    0.0,   "deg",   "曲がるたびにジャイロが不規則に読み違える量（傾きの変換・振動など．H1 だけで使う．仮）"),
 }
 GAP_ORDER = tuple(GAP_PARAMS)
 
@@ -102,7 +103,7 @@ def _lane_params(p: dict, n: int) -> dict:
     """スカラーまたは配列のパラメータを長さ n の配列にそろえる．"""
     out = {}
     for k in GAP_ORDER:
-        v = np.asarray(p[k], dtype=float)
+        v = np.asarray(p.get(k, GAP_PARAMS[k][0]), dtype=float)
         out[k] = np.broadcast_to(v, (n,)).copy() if v.ndim == 0 else v.astype(float)
     return out
 
@@ -130,6 +131,13 @@ def simulate(params: dict, n: int, seed: int, s_hat=None, return_traj: bool = Fa
     align = P["align"][:, None] * DEG * rng.standard_normal((n, n_str))
     slip = P["slip"]
     wheel = P["wheel"] * rng.choice([-1.0, 1.0], size=n)
+    # 曲がりごとの読み違い（その曲がりの間に一様に乗せる）
+    turn_err = (P["turn_err"][:, None] * DEG
+                * rng.standard_normal((n, len(TURN_WINDOWS))))
+    turn_of_step = np.full(N_STEPS, -1, dtype=int)
+    for i, (s0, s1, _a) in enumerate(TURN_WINDOWS):
+        turn_of_step[s0:s1] = i
+    turn_len = np.array([(s1 - s0) * DT for (s0, s1, _a) in TURN_WINDOWS])
 
     t_move_total = (N_STEPS - N_PRE) * DT
 
@@ -185,6 +193,9 @@ def simulate(params: dict, n: int, seed: int, s_hat=None, return_traj: bool = Fa
         # センサ
         b_t = b0 + drift * (t_move / t_move_total)
         gyro = (1.0 + scale) * omega_true + b_t + noise * rng.standard_normal(n)
+        ti = turn_of_step[k]
+        if ti >= 0:
+            gyro = gyro + turn_err[:, ti] / turn_len[ti]
         in_turn = sid == -2
         d_meas = d_true * (1.0 + wheel) * (1.0 - (slip if in_turn else 0.0))
 
