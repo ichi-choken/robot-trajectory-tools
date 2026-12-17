@@ -23,6 +23,7 @@ import kf_sim2real_mc as M  # noqa: E402
 plt.rcParams["font.family"] = ["IPAGothic", "IPAPGothic", "WenQuanYi Zen Hei", "sans-serif"]
 plt.rcParams["axes.unicode_minus"] = False
 plt.rcParams["figure.dpi"] = 110
+plt.rcParams["svg.fonttype"] = "none"
 
 LABEL = {"raw": "生データ", "off": "オフセットを引く", "off_sc": "ジャイロ補正（オフセット＋倍率）",
          "kf": "KF（倍率補正なし）", "kf_sc": "KF（倍率補正あり）"}
@@ -68,7 +69,7 @@ def main(rd, fd):
     axs.flat[0].legend(fontsize=7)
     fig.suptitle("実機の 5 本（第28回(2)）に合うパラメータの分布（近似ベイズ計算）", fontsize=12)
     fig.tight_layout()
-    fig.savefig(os.path.join(fd, "図1_実機に合うパラメータ.png"))
+    fig.savefig(os.path.join(fd, "図1_実機に合うパラメータ.png")); fig.savefig(os.path.join(fd, "図1_実機に合うパラメータ.svg"))
     plt.close(fig)
 
     # ------------------------------------------------------------- post
@@ -101,7 +102,7 @@ def main(rd, fd):
                label="実機の 5 本（観測）")
     ax.set_xticks(pos); ax.set_xticklabels([LABEL[m] for m in ms], fontsize=8, rotation=12)
     ax.set_ylabel("停止位置のズレの期待値 [cm]")
-    ax.set_title("新しい走行での期待値（実機に合う世界 2000 通り × 200 本）", fontsize=10)
+    ax.set_title(f"新しい走行での期待値（実機に合う世界 {len(means['raw']):,} 通り × 200 本）", fontsize=10)
     ax.legend(fontsize=8)
     ax = axs[1]
     ax.hist(100 * red, bins=40, color="#c0392b", alpha=0.75)
@@ -111,7 +112,7 @@ def main(rd, fd):
     ax.set_title("ズレが減る割合の分布（実機に合う世界ごと）", fontsize=10)
     ax.legend(fontsize=8)
     fig.tight_layout()
-    fig.savefig(os.path.join(fd, "図2_simと実機の期待値.png"))
+    fig.savefig(os.path.join(fd, "図2_simと実機の期待値.png")); fig.savefig(os.path.join(fd, "図2_simと実機の期待値.svg"))
     plt.close(fig)
 
     # ------------------------------------------------------------- repro
@@ -163,7 +164,7 @@ def main(rd, fd):
     ax.set_title("KF（倍率補正あり）の平均ズレの精度", fontsize=10)
     ax.legend(fontsize=8)
     fig.tight_layout()
-    fig.savefig(os.path.join(fd, "図3_本数と検出力.png"))
+    fig.savefig(os.path.join(fd, "図3_本数と検出力.png")); fig.savefig(os.path.join(fd, "図3_本数と検出力.svg"))
     plt.close(fig)
 
     # ------------------------------------------------------------- insample
@@ -183,12 +184,12 @@ def main(rd, fd):
     ax.set_title("補正値を同じ 5 本から求めたときの見かけの差", fontsize=10)
     ax.legend(fontsize=8)
     fig.tight_layout()
-    fig.savefig(os.path.join(fd, "図4_同じ走行で補正値を求める影響.png"))
+    fig.savefig(os.path.join(fd, "図4_同じ走行で補正値を求める影響.png")); fig.savefig(os.path.join(fd, "図4_同じ走行で補正値を求める影響.svg"))
     plt.close(fig)
 
     # ------------------------------------------------------------- oat
-    O = json.load(open(os.path.join(rd, "oat.json")))
-    base = O["base"]
+    O = json.load(open(os.path.join(rd, "oat_active.json")))
+    base = json.load(open(os.path.join(rd, "oat.json")))["base"]
     S["oat_base"] = {k: round(v, 4) for k, v in base.items()}
     keys = list(E.OAT_RANGE)
     fig, axs = plt.subplots(3, 5, figsize=(19, 10))
@@ -205,7 +206,8 @@ def main(rd, fd):
         ax2.set_ylim(0, max(30, max(d["upd"]) * 1.1)); ax2.tick_params(labelsize=7, colors="gray")
         if k in M.GAP_PARAMS:
             ax.axvline(M.GAP_PARAMS[k][0], color="#3b6fb6", lw=1, ls="--")
-        ax.axvline(base.get(k, M.GAP_PARAMS["noise"][1] if k == "noise" else 0), color="gold", lw=2, alpha=0.7)
+        ax.axvline(base.get(k, M.GAP_PARAMS["noise"][1] if k == "noise" else 0) if k != "wobble" else 0.1,
+                   color="gold", lw=2, alpha=0.7)
         ax.set_title(PNAME[k], fontsize=9); ax.tick_params(labelsize=7)
         gain = np.array(d["mean"]["off_sc"]) - np.array(d["mean"]["kf_sc"])
         oat_sum[k] = {"vals": [round(v, 4) for v in x.tolist()],
@@ -213,15 +215,16 @@ def main(rd, fd):
                       "off_sc": [round(v, 2) for v in d["mean"]["off_sc"]],
                       "raw": [round(v, 2) for v in d["mean"]["raw"]],
                       "upd": [round(v, 1) for v in d["upd"]],
+                      "p_kfsc_lt_offsc": [round(v, 3) for v in d["p_kfsc_lt_offsc"]],
                       "gain_vs_offsc": [round(v, 2) for v in gain.tolist()]}
     axs.flat[-1].axis("off")
     h, l = axs.flat[0].get_legend_handles_labels()
     axs.flat[-1].legend(h + [plt.Line2D([], [], color="gray", ls=":"), plt.Line2D([], [], color="#3b6fb6", ls="--"),
                              plt.Line2D([], [], color="gold", lw=2)],
-                        l + ["KF の更新回数（右軸）", "sim の値", "実機に合う値（中央値）"], fontsize=9, loc="center")
-    fig.suptitle("1 つずつ sim との差を広げたときの停止位置のズレの期待値 [cm]（各点 3000 本）", fontsize=12)
+                        l + ["KF の更新回数（右軸）", "sim の値", "基準点（実機に合う値の中央値．揺れだけ 0.1°）"], fontsize=9, loc="center")
+    fig.suptitle("KF が働く揺れ（0.1°）で，1 つずつ差を広げたときの停止位置のズレの期待値 [cm]（各点 3000 本，他は実機に合う値の中央値）", fontsize=12)
     fig.tight_layout()
-    fig.savefig(os.path.join(fd, "図5_差を1つずつ広げる.png"))
+    fig.savefig(os.path.join(fd, "図5_差を1つずつ広げる.png")); fig.savefig(os.path.join(fd, "図5_差を1つずつ広げる.svg"))
     plt.close(fig)
     S["oat"] = oat_sum
 
@@ -248,7 +251,7 @@ def main(rd, fd):
         for j in range(10):
             s = (wb >= be[i]) & (wb < be[i + 1]) & (al >= ba[j]) & (al < ba[j + 1])
             if s.sum() > 10:
-                grid[j, i] = (gain_off[s] > 0).mean()
+                grid[j, i] = (gain_off[s] > 0.1).mean()
                 grid_raw[j, i] = (gain_raw[s] > 0).mean()
     S["lhs_grid"] = {"wobble_edges": be.tolist(), "align_edges": ba.tolist(),
                      "p_better_offsc": np.round(grid, 3).tolist(), "p_better_raw": np.round(grid_raw, 3).tolist()}
@@ -263,7 +266,7 @@ def main(rd, fd):
 
     fig, axs = plt.subplots(1, 2, figsize=(12, 4.6))
     for ax, g, t in ((axs[0], grid_raw, "KF（倍率補正あり）が生データより小さい割合"),
-                     (axs[1], grid, "KF（倍率補正あり）がジャイロ補正より小さい割合")):
+                     (axs[1], grid, "KF がジャイロ補正より 0.1 cm 以上小さい割合（赤＝差なし．KF が更新されない）")):
         im = ax.imshow(g, origin="lower", extent=(0, 1.5, 0, 2.0), aspect="auto", vmin=0, vmax=1, cmap="RdYlGn")
         ax.set_xlabel("ライントレースの揺れ [°]"); ax.set_ylabel("線と地図の向きのずれ [°]")
         ax.set_title(t, fontsize=10)
@@ -274,7 +277,26 @@ def main(rd, fd):
         fig.colorbar(im, ax=ax)
     fig.suptitle(f"広い範囲（{len(gain_raw):,} 通り × 50 本）での KF の効き方", fontsize=12)
     fig.tight_layout()
-    fig.savefig(os.path.join(fd, "図6_KFが効く範囲.png"))
+    fig.savefig(os.path.join(fd, "図6_KFが効く範囲.png")); fig.savefig(os.path.join(fd, "図6_KFが効く範囲.svg"))
+    plt.close(fig)
+
+    # ------------------------------------------------------------- xunit
+    X = json.load(open(os.path.join(rd, "xunit.json")))
+    S["xunit"] = X
+    fig, ax = plt.subplots(figsize=(7.5, 4.3))
+    sc = 100 * np.array(X["scales"])
+    for key, ls, lab in (("active", "-", f"KF が働く（揺れ {X['wobble_active']}°）"),
+                         ("inactive", "--", f"KF がほぼ働かない（揺れ {X['wobble_inactive']:.2f}°）")):
+        for m in ("off_sc", "kf_sc", "kf"):
+            if key == "inactive" and m == "kf":
+                continue
+            ax.plot(sc, X[key][m], ls=ls, color=COLOR[m], label=f"{LABEL[m]}：{lab}")
+    ax.axvline(100 * X["s_cal"], color="gold", lw=2, alpha=0.7, label=f"機体 1 で求めた倍率 {100*X['s_cal']:.1f}%")
+    ax.set_xlabel("使い回した先の機体の本当の倍率の誤差 [%]"); ax.set_ylabel("停止位置のズレの期待値 [cm]")
+    ax.set_title("倍率の補正値を別の機体に使い回したとき（各点 4000 本）", fontsize=10)
+    ax.legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(os.path.join(fd, "図7_補正値を別の機体に使い回す.png")); fig.savefig(os.path.join(fd, "図7_補正値を別の機体に使い回す.svg"))
     plt.close(fig)
 
     json.dump(S, open(os.path.join(rd, "summary.json"), "w"), ensure_ascii=False, indent=1)

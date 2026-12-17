@@ -234,10 +234,12 @@ def _oat_chunk(args):
          "p_kfsc_lt_raw": (r["kf_sc"] < r["raw"]).mean(1)}
 
 
-def stage_oat(out_dir, n_pts=25, reps=3000):
+def stage_oat(out_dir, n_pts=25, reps=3000, wobble=None, name="oat.json"):
     t0 = time.time()
     th, _ = load_post(out_dir)
     base = {k: float(np.median(th[k])) for k in PKEYS}
+    if wobble is not None:
+        base["wobble"] = wobble
     jobs = []
     for i, (k, (lo, hi)) in enumerate(OAT_RANGE.items()):
         vals = np.linspace(lo, hi, n_pts)
@@ -256,8 +258,49 @@ def stage_oat(out_dir, n_pts=25, reps=3000):
             "p_kfsc_lt_offsc": np.concatenate([r[5]["p_kfsc_lt_offsc"] for r in rs]).tolist(),
             "p_kfsc_lt_raw": np.concatenate([r[5]["p_kfsc_lt_raw"] for r in rs]).tolist(),
         }
-    json.dump(out, open(os.path.join(out_dir, "oat.json"), "w"))
-    print("oat", time.time() - t0, "s")
+    json.dump(out, open(os.path.join(out_dir, name), "w"))
+    print(name, time.time() - t0, "s")
+
+
+def stage_oat_active(out_dir):
+    """KF が働く揺れ（0.1°）にして，同じ感度を調べる．"""
+    stage_oat(out_dir, wobble=0.1, name="oat_active.json")
+
+
+def _xunit_chunk(args):
+    base, scales, s_cal, seed, reps = args
+    th = {k: np.full(len(scales), base[k]) for k in PKEYS}
+    th["scale"] = scales
+    p = lanes_from(th, reps)
+    n = len(scales) * reps
+    res = M.simulate(p, n, seed, s_hat=np.full(n, s_cal))
+    e = end_errors(res, np.repeat(th["truth"], reps), np.random.default_rng(seed + 1))
+    return {m: e[m].reshape(len(scales), reps).mean(1) for m in M.METHODS}, res["kf_updates"].reshape(len(scales), reps).mean(1)
+
+
+def stage_xunit(out_dir, reps=4000):
+    """機体 1 で求めた倍率（事後中央値）を，倍率の違う別の機体に使い回す．"""
+    t0 = time.time()
+    th, _ = load_post(out_dir)
+    base = {k: float(np.median(th[k])) for k in PKEYS}
+    s_cal = base["scale"]
+    scales = np.linspace(0.0, 0.04, 17)
+    out = {"s_cal": s_cal, "scales": scales.tolist()}
+    jobs = []
+    for w in (0.1, base["wobble"]):
+        b = dict(base); b["wobble"] = w
+        for j in range(0, len(scales), 3):
+            jobs.append((b, scales[j:j + 3], s_cal, 120_000 + int(w * 1000) + j, reps))
+    with Pool(N_WORKERS) as pool:
+        res = pool.map(_xunit_chunk, jobs)
+    half = len(jobs) // 2
+    for key, rs in (("active", res[:half]), ("inactive", res[half:])):
+        out[key] = {m: np.concatenate([r[0][m] for r in rs]).tolist() for m in M.METHODS}
+        out[key]["upd"] = np.concatenate([r[1] for r in rs]).tolist()
+    out["wobble_active"] = 0.1
+    out["wobble_inactive"] = base["wobble"]
+    json.dump(out, open(os.path.join(out_dir, "xunit.json"), "w"))
+    print("xunit", time.time() - t0, "s")
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +351,8 @@ def stage_simnom(out_dir, reps=20_000):
 GAP_KEYS_SIM = tuple(k for k in M.GAP_ORDER if k in PKEYS)
 
 STAGES = {"abc": stage_abc, "post": stage_post, "insample": stage_insample,
-          "oat": stage_oat, "lhs": stage_lhs, "simnom": stage_simnom}
+          "oat": stage_oat, "lhs": stage_lhs, "simnom": stage_simnom,
+          "oat_active": stage_oat_active, "xunit": stage_xunit}
 
 if __name__ == "__main__":
     out_dir = sys.argv[1]
